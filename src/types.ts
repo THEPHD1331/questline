@@ -1,16 +1,21 @@
 export type Category = 'physical' | 'career';
 
-export type Difficulty = 'C-RANK' | 'B-RANK' | 'A-RANK' | 'S-RANK';
-
 export interface Task {
   id: string;
   title: string;
   description: string;
   category: Category;
   tag: string;
-  difficulty: Difficulty;
+  group?: string;
+  tier?: number;
+  link?: string;
+  level?: 'Easy' | 'Medium' | 'Hard';
+  quantity?: number;
+  misc?: number;
+  templateId?: string;
+  repeatOf?: string;
+  scoring?: number;
   exp: number;
-  estimatedTime: string;
 }
 
 export interface RankTier {

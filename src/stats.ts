@@ -1,3 +1,4 @@
+import { retired } from './data/retired.ts';
 import type { Category, Task } from './types.ts';
 
 export type Dates = Record<string, number>;
@@ -49,11 +50,14 @@ export function rollover<T extends {completedIds:string[], dates:Dates, history:
   const dates = {...state.dates};
   const history = {...state.history};
   const completedIds = state.completedIds.filter(id => {
-    const task = suggested.find(t => t.id === id);
+    const legacy = Object.hasOwn(retired, id) ? retired[id] : undefined;
+    const task = legacy ?? suggested.find(t => t.id === id);
     if (!task) return true;
     const day = Number.isFinite(dates[id]) ? dayNumber(dates[id], state.zone) : 'undated';
-    if (day !== 'undated' && day >= today) return true;
-    history[day] = summarize([task], [id], history[day] ? {previous:history[day]} : {});
+    if (!legacy && day !== 'undated' && day >= today) return true;
+    const row = history[day] ?? {physical:{count:0,exp:0}, career:{count:0,exp:0}};
+    const {category, exp} = task;
+    history[day] = {...row, [category]: {count:row[category].count+1, exp:row[category].exp+exp}};
     delete dates[id];
     return false;
   });

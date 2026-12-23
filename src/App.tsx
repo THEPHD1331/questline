@@ -1,4 +1,5 @@
-import { dayNumber, rollover, summarize, type History } from './stats';
+import { forDay, update, recurring, type Progress, type Change } from './progress';
+import { dayNumber, summarize } from './stats';
 import { signOut } from 'firebase/auth';
 import { auth } from './firebase';
 import { authenticate } from './authService';
@@ -8,28 +9,25 @@ import { LoginView } from './components/LoginView';
 import { MotivationModal } from './components/MotivationModal';
 import { PathSelector } from './components/PathSelector';
 import { account } from './account';
-import { DEMO_EMAIL, DEMO_PASSWORD, getLevelInfo, getRandomQuote, INITIAL_TASKS } from './data/seed';
+import { DEMO_EMAIL, DEMO_PASSWORD, getLevelInfo, getRandomQuote } from './data/seed';
 import type { Category, MotivationPopupData, Task } from './types';
 
 const STORAGE_KEY = 'questline_state_v1';
 
-interface PersistedState {
+interface PersistedState extends Progress {
   userEmail: string;
   username: string;
-  completedIds: string[];
-  customTasks: Task[];
   uid?: string;
-  history: History;
-  zone: string;
-  dates: Record<string, number>;
 }
 
-const empty: PersistedState = { history:{}, zone:Intl.DateTimeFormat().resolvedOptions().timeZone, dates: {}, username: 'Demo', userEmail: '', completedIds: [], customTasks: [] };
+const empty: PersistedState = { templates:[], logged:[], history:{}, zone:Intl.DateTimeFormat().resolvedOptions().timeZone, dates: {}, username: 'Demo', userEmail: '', completedIds: [], customTasks: [] };
 
 function loadDemo(force = false): PersistedState {
   try {
     const data = JSON.parse(localStorage.getItem(STORAGE_KEY) || '{}');
     return {
+      templates: data.templates ?? [],
+      logged: data.logged ?? [],
       history: data.history ?? {},
       zone: data.zone ?? empty.zone,
       dates: data.dates ?? {},
@@ -53,7 +51,7 @@ export function App() {
     window.addEventListener('focus', refresh);
     return () => { clearInterval(timer); window.removeEventListener('focus', refresh); };
   }, [saved.zone]);
-  const state = useMemo(() => rollover(saved, INITIAL_TASKS, clock), [saved, clock]);
+  const state = useMemo(() => forDay(saved, clock), [saved, clock]);
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState('');
@@ -78,25 +76,20 @@ export function App() {
       localStorage.setItem(STORAGE_KEY, JSON.stringify({ ...next, isAuthenticated: !!next.userEmail }));
     } catch {
       setError('Demo progress could not be saved in this browser.');
+      return false;
     }
     setState(next);
+    return true;
   }
 
-  async function save(action: string, payload: object, next: PersistedState) {
+  async function save(change: Change) {
     setError('');
-    if (!state.uid) {
-      const dates = {...state.dates};
-      if ('id' in payload && typeof payload.id === 'string') {
-        if (action === 'complete') dates[payload.id] = Date.now();
-        if (action === 'undo') delete dates[payload.id];
-      }
-      saveDemo({...next, dates});
-      return true;
-    }
     setSaving(true);
     try {
-      const data = await account<PersistedState>(action, payload, state.uid);
-      setState({ ...data, uid: state.uid });
+      if (!state.uid) {
+        return saveDemo(update(state, change, Date.now()));
+      }
+      setState(await account<PersistedState>(change.action, change, state.uid));
       return true;
     } catch (err) {
       setError((err as Error).message);
@@ -106,7 +99,7 @@ export function App() {
     }
   }
 
-  const allTasks = useMemo(() => [...state.customTasks, ...INITIAL_TASKS], [state.customTasks]);
+  const allTasks = useMemo(() => [...state.customTasks, ...recurring(state)], [state]);
 
   const triggerMotivation = (type: MotivationPopupData['type'] = 'motivation') => {
     const q = getRandomQuote();
@@ -161,11 +154,10 @@ export function App() {
     const prevExp = totals.physical.exp + totals.career.exp;
     const prevLevel = getLevelInfo(prevExp).level;
 
-    const newCompleted = [...state.completedIds, task.id];
     const nextExp = prevExp + task.exp;
     const nextInfo = getLevelInfo(nextExp);
 
-    if (!await save('complete', { id: task.id }, { ...state, completedIds: newCompleted })) return;
+    if (!await save({action:'complete', id:task.id, quantity:task.quantity, misc:task.misc})) return;
 
     const q = getRandomQuote();
     if (nextInfo.level > prevLevel) {
@@ -192,11 +184,7 @@ export function App() {
   };
 
   const handleUndoTask = (taskId: string) => {
-    void save('undo', { id: taskId }, { ...state, completedIds: state.completedIds.filter(id => id !== taskId) });
-  };
-
-  const handleAddCustomTask = (task: Task) => {
-    return save('add', { task }, { ...state, customTasks: [task, ...state.customTasks] });
+    void save({action:'undo', id:taskId});
   };
 
   return (
@@ -221,7 +209,7 @@ export function App() {
           onBack={() => setActiveCategory(null)}
           onCompleteTask={handleCompleteTask}
           onUndoTask={handleUndoTask}
-          onAddCustomTask={handleAddCustomTask}
+          templates={state.templates} onSave={save}
           onTriggerMotivation={() => triggerMotivation('motivation')}
         />
       )}

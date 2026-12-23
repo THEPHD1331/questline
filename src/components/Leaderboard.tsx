@@ -47,20 +47,26 @@ export function Leaderboard({ uid }: { uid?: string }) {
           <div className="standings">
             <table aria-labelledby="leaderboard-heading">
               <thead>
-                <tr><th>Rank</th><th>Username</th><th>Tasks completed</th><th>Total points</th></tr>
+                <tr><th>Place</th><th>Player</th><th aria-label="Tasks completed">Tasks</th><th aria-label="Total points">Points</th></tr>
               </thead>
               <tbody>
-                {profiles.map(row => (
-                  <tr key={row.uid} className={row.uid === uid ? 'current-player' : undefined}>
-                    <td>#{row.rank}</td>
-                    <th scope="row">
-                      <button className="player-link" onClick={() => setSelected(row.uid)}>{row.username}</button> {row.uid === uid && <small>YOU</small>}
-                      <span>Level {getLevelInfo(row.points).level}</span>
-                    </th>
-                    <td>{row.completed.toLocaleString()}</td>
-                    <td>{row.points.toLocaleString()}</td>
-                  </tr>
-                ))}
+                {profiles.map(row => {
+                  const {level, rank} = getLevelInfo(row.points);
+                  return (
+                    <tr key={row.uid} className={row.uid === uid ? 'current-player' : undefined}>
+                      <td>#{row.rank}</td>
+                      <th scope="row">
+                        <button className="player-link" onClick={() => setSelected(row.uid)}>{row.username}</button> {row.uid === uid && <small>YOU</small>}
+                        <div className="member-tier" style={{color:rank.accent}}>
+                          <span>Level {level}</span>
+                          {rank.name}
+                        </div>
+                      </th>
+                      <td>{row.completed.toLocaleString()}</td>
+                      <td>{row.points.toLocaleString()}</td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

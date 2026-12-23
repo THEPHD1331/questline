@@ -1,27 +1,17 @@
-import { summarize, dayNumber, rollover, type History, type Dates } from './src/stats.ts'
+import { summarize } from './src/stats.ts'
+import { update, recurring, type Progress } from './src/progress.ts'
+import { InvalidQuest } from './src/data/catalog.ts'
 import { firebaseServices } from './firebaseAdmin.ts'
 import { FieldValue } from 'firebase-admin/firestore'
 import type { IncomingMessage, ServerResponse } from 'node:http'
-import { DEMO_EMAIL, INITIAL_TASKS } from './src/data/seed.ts'
-import type { Task } from './src/types.ts'
-
-type Progress = { history: History, zone:string, dates: Dates, completedIds: string[], customTasks: Task[] }
-
-function validTask(t: Task) {
-  return t && ['physical', 'career'].includes(t.category) &&
-    typeof t.id === 'string' && /^custom-(physical|career)-\d{13}$/.test(t.id) &&
-    ['C-RANK','B-RANK','A-RANK','S-RANK'].includes(t.difficulty) &&
-    [t.title,t.description,t.tag,t.estimatedTime].every(v => typeof v === 'string' && v.trim()) &&
-    Number.isInteger(t.exp) && t.exp >= 10 && t.exp <= 1000
-}
-
+import { DEMO_EMAIL } from './src/data/seed.ts'
 function summary(username: string, progress: Progress) {
-  const totals = summarize([...INITIAL_TASKS, ...progress.customTasks], progress.completedIds, progress.history)
+  const totals = summarize([...recurring(progress), ...progress.customTasks], progress.completedIds, progress.history)
   const {physical, career} = totals
   return {username, totals, completed: physical.count + career.count, points: physical.exp + career.exp}
 }
 
-class InvalidTask extends Error {}
+
 
 export function profileApi({db, verify} = firebaseServices(), clock = Date.now) {
   return async (req: IncomingMessage, res: ServerResponse) => {
@@ -36,13 +26,21 @@ export function profileApi({db, verify} = firebaseServices(), clock = Date.now) 
       if (req.method !== 'POST' || req.headers['content-type'] !== 'application/json') {
         return fail('Expected JSON POST')
       }
+      // Vercel may have parsed the JSON before invoking the handler.
+      const body = 'body' in req ? req.body : undefined
       let raw = ''
-      req.setEncoding('utf8')
-      for await (const chunk of req) {
-        raw += chunk
+      if (body !== undefined) {
+        raw = typeof body === 'string' ? body : JSON.stringify(body)
         if (raw.length > 32768) return fail('Request too large')
+      } else {
+        req.setEncoding('utf8')
+        for await (const chunk of req) {
+          raw += chunk
+          if (raw.length > 32768) return fail('Request too large')
+        }
       }
-      const { action, task, id, zone } = JSON.parse(raw)
+      const change = JSON.parse(raw)
+      const {action, zone} = change
       const token = req.headers.authorization?.match(/^Bearer (\S+)$/)?.[1]
       const user = token && await verify(token).catch(() => null)
       if (!user || !user.email || user.email === DEMO_EMAIL) {
@@ -58,7 +56,8 @@ export function profileApi({db, verify} = firebaseServices(), clock = Date.now) 
           const data = doc.data().totals ? doc.data() : await db.runTransaction(async tx => {
             const current = (await tx.get(db.collection('users').doc(doc.id))).data()
             if (!current) return null
-            const updated = summary(current.username, current as Progress)
+            const legacy = { completedIds:current.completedIds ?? [], customTasks:current.customTasks ?? [], logged:current.logged ?? [], templates:current.templates ?? [], history:current.history ?? {}, zone:current.zone ?? 'UTC', dates:current.dates ?? {} } as Progress
+            const updated = summary(current.username, update(legacy, {action:'session'}, clock()))
             tx.set(board.doc(doc.id), updated)
             return updated
           })
@@ -83,29 +82,16 @@ export function profileApi({db, verify} = firebaseServices(), clock = Date.now) 
         const existing = (await tx.get(ref)).data()
         const username = existing?.username ?? (user.name?.trim().slice(0, 32) || 'Member')
         const accountZone = existing?.zone ?? new Intl.DateTimeFormat('en', {timeZone: zone}).resolvedOptions().timeZone
-        const progress: Progress = rollover({
+        const progress = update<Progress>({
+          templates: existing?.templates ?? [],
+          logged: existing?.logged ?? [],
           zone: accountZone,
           history: existing?.history ?? {},
           dates: existing?.dates ?? {},
           completedIds: existing?.completedIds ?? [],
           customTasks: existing?.customTasks ?? []
-        }, INITIAL_TASKS, dayNumber(nowMs, accountZone))
-        const tasks = [...INITIAL_TASKS, ...progress.customTasks]
-        if (action === 'add' && validTask(task) && !tasks.some(t => t.id === task.id)) {
-          const {id, category, title, description, tag, difficulty, exp, estimatedTime} = task
-          progress.customTasks.unshift({id, category, title, description, tag, difficulty, exp, estimatedTime})
-        } else if (action === 'complete' && tasks.some(t => t.id === id)) {
-          if (!progress.completedIds.includes(id)) {
-            progress.completedIds.push(id)
-            progress.dates[id] = nowMs
-          }
-        } else if (action === 'undo' && tasks.some(t => t.id === id)) {
-          delete progress.dates[id]
-          progress.completedIds = progress.completedIds.filter(value => value !== id)
-        } else if (action !== 'session') {
-          throw new InvalidTask()
-        }
-        if (!existing?.history || existing.completedIds.length !== progress.completedIds.length || action !== 'session' || existing.email !== email) {
+        }, change, nowMs)
+        if (!existing?.templates || existing.completedIds.length !== progress.completedIds.length || action !== 'session' || existing.email !== email) {
           const now = FieldValue.serverTimestamp()
           tx.set(ref, {email, username, ...progress, createdAt: existing?.createdAt ?? now, updatedAt: now})
           tx.set(board.doc(uid), summary(username, progress))
@@ -115,7 +101,7 @@ export function profileApi({db, verify} = firebaseServices(), clock = Date.now) 
       send(result)
     } catch (error) {
       if (error instanceof SyntaxError) return fail('Invalid JSON')
-      if (error instanceof InvalidTask) return fail('Unable to save task. Check the task details.')
+      if (error instanceof InvalidQuest) return fail('Unable to save task. Check the task details.')
       console.error('Firestore account request failed', error instanceof Error ? error.name : 'unknown')
       fail('Could not load or save progress. Please try again.', 500)
     }

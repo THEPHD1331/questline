@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Shield, Swords, Zap, Lock, Mail, User } from 'lucide-react';
+import { Shield, Zap, Lock, Mail, User } from 'lucide-react';
 import { DEMO_EMAIL, DEMO_PASSWORD } from '../data/seed';
 
 interface LoginViewProps {
@@ -25,12 +25,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
     } finally {
       setBusy(false);
     }
-  };
-
-  const fillDemo = () => {
-    setRegister(false); setEmail(DEMO_EMAIL);
-    setPassword(DEMO_PASSWORD);
-    setError('');
   };
 
   return (
@@ -88,25 +82,13 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
         }}
       >
         <div style={{ display: 'flex', alignItems: 'center', gap: '12px', marginBottom: '10px' }}>
-          <div
-            style={{
-              width: '44px',
-              height: '44px',
-              display: 'grid',
-              placeItems: 'center',
-              background: 'linear-gradient(135deg, rgba(0,230,118,0.22), rgba(6,182,212,0.22))',
-              border: '1px solid #00e676',
-              clipPath: 'polygon(8px 0, 100% 0, 100% calc(100% - 8px), calc(100% - 8px) 100%, 0 100%, 0 8px)',
-            }}
-          >
-            <Swords size={22} color="#00e676" />
-          </div>
+          <img src="/questline.svg" alt="" width="56" height="56"/>
           <div>
             <div
               className="font-display"
               style={{ fontSize: '0.72rem', letterSpacing: '0.22em', color: '#2dd4bf', fontWeight: 700 }}
             >
-              SANTORYU // DISCIPLINE ENGINE
+              TRAIN · STUDY · LEVEL UP
             </div>
             <h1 className="font-display text-gradient" style={{ fontSize: '2.1rem', lineHeight: 1 }}>
               QUESTLINE
@@ -225,9 +207,6 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLogin }) => {
               <code style={{ color: '#a7f3d0' }}>{DEMO_PASSWORD}</code>
             </span>
           </div>
-          <button type="button" onClick={fillDemo} className="cut-btn btn-ghost" style={{ padding: '6px 12px', fontSize: '0.72rem' }}>
-            AUTO-FILL
-          </button>
         </div>
       </div>
     </div>
